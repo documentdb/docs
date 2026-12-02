@@ -39,24 +39,18 @@ When enabled, creating a unique ordered index on an existing collection no longe
 
 ### Collation
 
+Enable the settings for the collation features you use. Command collation needs only the `documentdb_core` setting. To use collated indexes, also enable ordered-index collation. Collated unique indexes need both unique-index settings in addition to ordered-index collation.
+
 | GUC | Description |
 | --- | --- |
-| `documentdb_core.enableCollation` | Accepts the `collation` option on supported commands. It is defined by `pg_documentdb_core`, hence the `documentdb_core.` prefix, and can be set per session. |
-| `documentdb.enableCollationWithNonUniqueOrderedIndexes` | Accepts the `collation` option on ordered indexes. Also required for collated unique indexes, despite the setting's name. While `off`, an index spec with `collation` fails with "createIndex.collation is not implemented yet". |
-| `documentdb.enable_collated_unique_indexes` | Allows collated unique ordered indexes; also requires optional-key support and the required extended RUM index library. |
+| `documentdb_core.enableCollation` | Enables the `collation` option on supported queries, aggregations, and writes. |
+| `documentdb.enableCollationWithNonUniqueOrderedIndexes` | Enables collation on supported ordered indexes, both non-unique and unique. |
+| `documentdb.enable_collated_unique_indexes` | Enables collated unique indexes. |
 | `documentdb.enable_composite_unique_optional_key` | Enables optional-key support required by collated unique indexes. |
-| `documentdb.defaultUseCompositeOpClass` | Creates regular indexes as ordered indexes. Collated indexes require ordered indexes. |
-| `documentdb.enableCompositeUniqueHash` | Selects the composite-hash unique-index implementation used by collated unique indexes. Keep enabled. |
-| `documentdb.enable_unique_null_missing_equivalence` | Treats missing paths as null values during unique-index rechecks. |
-| `documentdb.enable_unique_null_missing_semantics` | Enables corrected null and missing-value conflict checks for unique indexes. |
-| `documentdb.fail_on_collated_index_term_truncation` | Rejects collated index terms that require truncation. Keep enabled to avoid relying on truncated comparison keys. |
-| `documentdb.skipFailOnCollation` | Can bypass unsupported-collation errors without applying the requested semantics. Do not use this as a way to enable collation support. |
 
-When `documentdb_core.enableCollation` is `off`, `find`, `aggregate`, `count`, and `distinct` reject a `collation` option with "collation is not supported in the find command yet." (or the command's name in place of `find`). `delete`, `findAndModify` and `update` follow the flag too. `distinct`, `findAndModify` and `update` accept `collation` from 1.2, once the extension is updated to `1.2-0`.
+Collated indexes require the [extended RUM library](#rum-index-library). `distinct`, `findAndModify`, and `update` accept collation starting with extension version `1.2-0`. Some aggregation stages still don't support it; see [Limitations in 1.2](../getting-started/collation.md#limitations-in-12).
 
-With the flag on, a few aggregation stages still reject a collation, including `$bucket`, `$bucketAuto`, `$densify`, `$fill`, `$geoNear`, `$merge`, `$setWindowFields`, and `$sortByCount`.
-
-For setup, runnable examples, index prerequisites, and release-specific limitations, see [Collation](../getting-started/collation.md). Database or role defaults must reach the gateway's PostgreSQL sessions; changing a setting in an unrelated `psql` session does not configure the gateway.
+Follow the [collation setup](../getting-started/collation.md#enable-collation) to apply and verify the settings. They must take effect in the gateway's PostgreSQL sessions, not just the `psql` session where you configure them.
 
 ### Off-by-default feature flags
 

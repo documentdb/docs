@@ -22,44 +22,38 @@ Start with [setup](#enable-collation), then work through [string comparisons](#c
 
 ## Enable collation
 
-Connect through `psql` as a PostgreSQL administrator. Apply the following settings to the PostgreSQL database used by the gateway. The example uses `postgres`; replace that name if your gateway connects to a different PostgreSQL database.
+Connect through `psql` as a PostgreSQL administrator. Apply the settings to the PostgreSQL database used by the gateway, not the document database selected in the shell. Replace `postgres` in the examples if your gateway uses a different PostgreSQL database.
+
+### Command collation
+
+Enable the `collation` option for supported queries, aggregations, and writes. If you don't use collated indexes, this is the only setting you need.
 
 ```sql
 ALTER DATABASE postgres SET documentdb_core.enableCollation = on;
-ALTER DATABASE postgres SET documentdb.enableCollationWithNonUniqueOrderedIndexes = on;
-ALTER DATABASE postgres SET documentdb.defaultUseCompositeOpClass = on;
 ```
 
-The first setting enables operation-level collation. The second enables collation on ordered indexes, including the unique indexes described later. The third makes the regular index specifications in this guide create ordered indexes.
+### Collated indexes
 
-Database-level settings apply to **new PostgreSQL sessions**. Restart the gateway, or restart your local container without recreating its data volume, so its connection pools pick up the settings. A `SET` in your `psql` session does not configure separate gateway sessions. The PostgreSQL database name is not the logical document database name selected in the shell.
+To use collated indexes, also enable collation for ordered indexes. Despite its name, this setting applies to both non-unique and unique ordered indexes.
 
-For collated unique indexes, also enable these settings before reconnecting the gateway:
+```sql
+ALTER DATABASE postgres SET documentdb.enableCollationWithNonUniqueOrderedIndexes = on;
+```
+
+Only supported ordered indexes accept collation. Make sure the [extended RUM library](../postgres-api/configuration.md#rum-index-library) is installed. The examples use the standard DocumentDB 1.2 index configuration.
+
+### Collated unique indexes
+
+For unique indexes with a collation, also enable collated uniqueness and the optional-key support it requires.
 
 ```sql
 ALTER DATABASE postgres SET documentdb.enable_collated_unique_indexes = on;
 ALTER DATABASE postgres SET documentdb.enable_composite_unique_optional_key = on;
-ALTER DATABASE postgres SET documentdb.enableCompositeUniqueHash = on;
-ALTER DATABASE postgres SET documentdb.enable_unique_null_missing_equivalence = on;
-ALTER DATABASE postgres SET documentdb.enable_unique_null_missing_semantics = on;
 ```
 
-Keep the required `documentdb_extended_rum` extension installed. The settings serve different purposes:
-
-| GUC | Purpose |
-| --- | --- |
-| `documentdb_core.enableCollation` | Enables operation-level collation for supported commands. |
-| `documentdb.enableCollationWithNonUniqueOrderedIndexes` | Enables collation on ordered indexes, including collated unique indexes despite its name. |
-| `documentdb.enable_collated_unique_indexes` | Enables the collated unique-index path. |
-| `documentdb.enable_composite_unique_optional_key` | Enables the optional-key support required by collated unique indexes. |
-| `documentdb.defaultUseCompositeOpClass` | Creates regular indexes as ordered indexes. Collated indexes require ordered indexes. |
-| `documentdb.enableCompositeUniqueHash` | Selects the composite-hash unique-index implementation used by the collated unique-index examples. Keep it enabled. |
-| `documentdb.enable_unique_null_missing_equivalence` | Applies null equivalence to missing paths during unique-index rechecks. |
-| `documentdb.enable_unique_null_missing_semantics` | Enables the null and missing-value conflict checks used by unique indexes. |
-
-Two other settings are useful to recognize when diagnosing an existing installation. Keep `documentdb.fail_on_collated_index_term_truncation` enabled to reject collated index terms that cannot be represented without truncation. Do not use `documentdb.skipFailOnCollation` as a substitute for enabling support: it can suppress an unsupported-collation error without applying the requested comparison rules.
-
 ### Verify the PostgreSQL configuration
+
+Database-level settings take effect on new PostgreSQL connections. Restart the gateway, or restart the existing `documentdb-local` container, so the gateway picks up the changes. A `SET` in `psql` applies only to that session.
 
 Open a **new** `psql` connection to the gateway's PostgreSQL database and inspect the active settings:
 
@@ -70,18 +64,12 @@ WHERE lower(name) IN (
   'documentdb_core.enablecollation',
   'documentdb.enablecollationwithnonuniqueorderedindexes',
   'documentdb.enable_collated_unique_indexes',
-  'documentdb.enable_composite_unique_optional_key',
-  'documentdb.defaultusecompositeopclass',
-  'documentdb.enablecompositeuniquehash',
-  'documentdb.enable_unique_null_missing_equivalence',
-  'documentdb.enable_unique_null_missing_semantics',
-  'documentdb.fail_on_collated_index_term_truncation',
-  'documentdb.skipfailoncollation'
+  'documentdb.enable_composite_unique_optional_key'
 )
 ORDER BY name;
 ```
 
-The eight setup settings should report `on`; the truncation guard should report `on`, and `skipFailOnCollation` should report `off`. These values describe that PostgreSQL connection. Existing gateway sessions, or a gateway role with its own overrides, can still have different settings. If a setting is absent, check the installed extension version and that the extension is loaded in the connection. See [Configuration](../postgres-api/configuration.md#collation) for more context.
+The settings you enabled should report `on`. If a setting is missing, check that the extension is loaded and updated to `1.2-0`. If the gateway still doesn't apply the settings, check its PostgreSQL database and any overrides for its login role.
 
 ## Compare and sort strings
 
@@ -644,7 +632,7 @@ db.collationUniqueContacts.insertOne({ _id: 2, name: "ADA" });
 
 The index enforces its own comparison rules on every write. A different collation on a query or update does not change those uniqueness rules. Existing data must satisfy the constraint before a unique index can be built.
 
-For a non-sparse, single-field unique index, missing and `null` values also participate in uniqueness:
+With the standard DocumentDB 1.2 index configuration, missing and `null` values also participate in uniqueness for a non-sparse, single-field unique index:
 
 ```javascript
 db.createCollection("collationOptionalContacts");
@@ -665,7 +653,7 @@ The following insert fails with a duplicate-key error because the existing missi
 db.collationOptionalContacts.insertOne({ _id: 2, name: null });
 ```
 
-This example uses the null and missing-value settings from [setup](#enable-collation). An empty string is not a missing value. Do not generalize the single-field example to sparse indexes or compound-key combinations.
+An empty string is not a missing value. This example does not describe sparse indexes or compound-key combinations.
 
 ## Troubleshooting
 
@@ -673,26 +661,27 @@ This example uses the null and missing-value settings from [setup](#enable-colla
 | --- | --- |
 | A command reports that collation is not supported | Check the extension version and `documentdb_core.enableCollation` in new gateway PostgreSQL sessions, then check whether the command or pipeline stage is supported. |
 | `createIndex.collation is not implemented yet` | Enable `documentdb.enableCollationWithNonUniqueOrderedIndexes` and reconnect the gateway. |
-| `Collation is only supported with ordered (or composite) indexes` | Enable `documentdb.defaultUseCompositeOpClass` and reconnect the gateway, or set `enableOrderedIndex: true` on a supported index specification. |
+| `Collation is only supported with ordered (or composite) indexes` | Use a supported ordered index. If your configuration doesn't create ordered indexes by default, set `enableOrderedIndex: true` in the index specification. |
 | `Collation is not yet supported for unique indexes` | Enable `documentdb.enable_collated_unique_indexes` and reconnect the gateway. |
-| `collated unique indexes are not supported` | Check `documentdb.enable_composite_unique_optional_key`, the installed extension version, and `documentdb_extended_rum`. Follow the complete unique-index setup, not just the non-unique-named setting. |
+| `collated unique indexes are not supported` or `collated unique indexes require a collection ID` | Check that both [unique-index settings](#collated-unique-indexes) are enabled, the extension is updated to `1.2-0`, and the extended RUM library is installed. |
 | Enabling a setting in `psql` has no effect on shell queries | Check that you configured the correct PostgreSQL database, reconnected gateway pools, and accounted for role/session overrides. |
 | A raw update or delete succeeds but matches only exact spellings | Move `collation` from the top level into each `updates` or `deletes` entry. A top-level field is ignored in 1.2. |
+| An unsupported collation option is accepted but ignored | Check that `documentdb.skipFailOnCollation` hasn't been enabled. It can suppress an error without applying the requested comparison rules. |
 | Case-insensitive equality works but a regular expression does not | Regex matching uses its own options, not the operation's collation. |
 | An index is not selected | Compare the query and index collation, inspect `getIndexes()` and `explain()`, and consider dataset size and other predicates. |
 | A unique-index build or write fails with a duplicate key | Check for values that become equal under the index's case, accent, punctuation, numeric, and null/missing rules. Do not assume binary-distinct strings remain unique. |
-| An error says an index term requires truncation with a non-simple collation | Review the value and index design rather than disabling `documentdb.fail_on_collated_index_term_truncation`. |
+| An error says an index term requires truncation with a non-simple collation | Review the indexed values and index design. Don't rely on truncated comparison keys. |
 | An error says `collation is not supported with the $addToSet accumulator in $group yet.` | This accumulator is not collation-aware in 1.2. Use a supported pipeline, or remove collation only if binary comparison is acceptable. |
 | An error says `Field 'locale' is invalid` | Check the case and form of the locale identifier, for example `en_US`, not `en-US` or `EN`. |
 | The shell reports that `.collation` is not a function | Use a full, current `mongosh` client with the cursor helper, or send an explicit `collation` field with a supported wire command. |
 
-When checking a locale, test representative values from your application, including ties and accents. Do not use `skipFailOnCollation` to make errors disappear: success without the intended comparison rules is not a valid fix.
+When checking a locale, test representative values from your application, including ties and accents.
 
 ## Limitations in 1.2
 
 | Area | Limitation |
 | --- | --- |
-| Collection defaults and views | The `create` command rejects a `collation` option. Do not use `documentdb.skipFailOnCollation` to enable it: that setting bypasses the rejection without implementing a collection default. |
+| Collection defaults and views | The `create` command does not support a `collation` option. |
 | Locale variants | In DocumentDB 1.2.0, `find` with `{ locale: "de@collation=phonebook", strength: 1 }` does not match `"M\u00fcller"` when filtering for `"Mueller"`. This differs from native MongoDB 7.0 and 8.0.32. Validate locale variants against your application's language requirements. |
 | Index types | Non-simple collation requires supported ordered indexes. Text, hashed, geospatial, and vector indexes do not support it. |
 | Index pushdown | Collated `$expr` predicates and `$lookup` join conditions are not pushed down to indexes in 1.2. Ordinary collated-index support does not imply index support for these predicates. |
