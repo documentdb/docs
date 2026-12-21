@@ -19,7 +19,7 @@ Get first-party packages from [documentdb.io](https://documentdb.io/packages), e
 
 ## First-party packages
 
-The current release is [`v1.2-0`](https://github.com/documentdb/documentdb/releases/tag/v1.2-0). See the [1.2 release notes](release-notes-1.2.md) for what changed. First-party CI builds and tests the full stack for:
+See the [1.3 release notes](release-notes-1.3.md) for what's new in [`v1.3-0`](https://github.com/documentdb/documentdb/releases/tag/v1.3-0). First-party CI builds and tests the full stack on these platforms.
 
 | Distribution | PostgreSQL | Architectures |
 | --- | --- | --- |
@@ -28,39 +28,43 @@ The current release is [`v1.2-0`](https://github.com/documentdb/documentdb/relea
 
 Ubuntu 24.04 with PostgreSQL 18 is the recommended default. Other targets may be available through PGDG or the build scripts; they are not part of this hosted matrix.
 
-For a clean host, the installer configures repositories, installs packages,
-and runs setup:
+To install **1.3.0** on a clean systemd host, download the installer from the release and pin the version. This works before the package channels carry 1.3.
 
 ```sh
-curl -fsSLo documentdb-install.sh https://documentdb.io/install.sh &&
-sudo sh documentdb-install.sh
+curl -fsSLo documentdb-install.sh https://github.com/documentdb/documentdb/releases/download/v1.3-0/install.sh &&
+sudo sh documentdb-install.sh --version 1.3.0
 ```
 
-This installs the current release on PostgreSQL 18. Use `--pg-major 17` for PostgreSQL 17. Run it with `sudo`: started as a normal user, it calls `sudo -v`, which asks for a password even on cloud images whose default user has passwordless sudo.
+The installer uses PostgreSQL 18 by default. Use `--pg-major 17` for PostgreSQL 17. Run it with `sudo` to avoid a separate `sudo -v` password prompt.
 
-To choose a release:
+The [installer on documentdb.io](https://documentdb.io/install.sh) also lets you choose a release.
 
 | Command | Installs | Later `apt upgrade` / `dnf upgrade` |
 | --- | --- | --- |
-| `sudo sh documentdb-install.sh` | The newest release, from the `latest` package channel | Follows each new release |
-| `sudo sh documentdb-install.sh --stable` | The `stable` channel, which can stay on the previous release for a while after a new one | Follows `stable` |
-| `sudo sh documentdb-install.sh --version 1.0.0` | Exactly that release (1.0.0 or later), from its GitHub release files | None: no DocumentDB repository is configured |
+| `sudo sh documentdb-install.sh` | The channel the host already follows, otherwise `latest` | Follows that channel |
+| `sudo sh documentdb-install.sh --stable` | The `stable` channel, which can lag `latest` | Follows `stable` |
+| `sudo sh documentdb-install.sh --version 1.3.0` | Exactly 1.3.0 from GitHub, verified against `SHA256SUMS` | No automatic DocumentDB upgrades because the installer configures no DocumentDB repository |
 
-It asks you to confirm the plan and to choose the admin password. For an unattended run, store the password in a root-owned file and pass `--yes`:
+Use `--version latest` or `--stable` to select a channel explicitly. The installer refuses to rewrite an existing channel. You can remove the repository file to switch channels before installing DocumentDB. On an installed host, [edit the repository entry](#choose-the-package-source).
+
+You can pin a release from 1.0.0 on. `1.3-0`, `v1.3-0` and `1.3` also select `1.3.0`. The installer refuses a pin if a DocumentDB repository is configured or if the shared packages or those for the selected PostgreSQL major are at another version.
+
+The installer asks you to confirm the plan and choose the admin password. For an unattended install, store one line of UTF-8 text without control characters in a protected file.
 
 ```sh
 printf 'DocumentDB admin password: '; IFS= read -r -s PW; echo
 printf '%s\n' "$PW" | sudo install -m 600 /dev/stdin /root/documentdb-admin.pw
-sudo sh documentdb-install.sh --yes \
+sudo sh documentdb-install.sh --version 1.3.0 --yes \
   --admin-password-file /root/documentdb-admin.pw --accept-external-listen
 ```
 
-`--accept-external-listen` acknowledges that the gateway listens on all interfaces.
-The manual steps below install the same release. To move an existing installation to 1.2, see [Upgrading to 1.2](#upgrading-to-12) instead.
+`--accept-external-listen` acknowledges that the gateway listens on all interfaces. Use `--admin-user` or `--listen-port` to change the defaults (`admin` and `10260`).
+
+Use `--dry-run` to preview the plan, `--packages-only` to skip setup, or `--no-enable` to configure the instance without starting or enabling the gateway. For an existing installation, see [Upgrading to 1.3](#upgrading-to-13).
 
 ## Set up and connect
 
-These steps are for a **new stand-alone installation**. For an existing deployment, read [Upgrading to 1.2](#upgrading-to-12) first.
+These manual steps are for a **new stand-alone installation**. If your repository doesn't yet offer 1.3, [install the release files](#install-from-downloaded-assets) in place of step 1.
 
 ### 1. Install the stack
 
@@ -105,7 +109,7 @@ The local example accepts the generated self-signed certificate. A bare `-p` pro
 
 | Requirement | How |
 | --- | --- |
-| Use PostgreSQL 17 | Install `documentdb-17` instead of `documentdb`, and use `--pg-version 17`. |
+| Use PostgreSQL 17 | Install `documentdb-17` and use `--pg-version 17`. The wizard requires the stand-alone package for each major. The extension package `postgresql-17-documentdb` alone won't work. |
 | Preview changes | Add `--dry-run` before applying setup. |
 | Change the gateway port | Add `--listen-port 27017`, or another unused port. |
 | Load sample data | Add `--load-sample-data` to load [StoreData](https://documentdb.io/docs/documentdb-local/#built-in-sample-data); requires `mongosh`. |
@@ -116,15 +120,20 @@ Inspect state with `sudo documentdb-setup --pg-version 18 --status`. On systemd,
 
 ### Remove the stack
 
-Delete the instance first, then the packages. `documentdb-local-reset` ships in `documentdb-common`, so it has to run before the purge; purging alone keeps the data directory.
+On systemd hosts, `apt remove documentdb-18` stops the instance. Reinstalling the package re-enables `documentdb-local@18.target` only if it was enabled before removal. Purging keeps the `documentdb-gateway` system account so the retained gateway files still have an owner.
 
-```bash
-sudo documentdb-local-reset --pg-version 18 --confirm-destroy
-sudo apt purge -y '*documentdb*'      # Ubuntu
-sudo dnf remove -y '*documentdb*'     # EL9
-```
+| Command | Setup state | Data in `/var/lib/documentdb-local/18/data` |
+| --- | --- | --- |
+| `apt remove documentdb-18` | Kept | Kept |
+| `documentdb-setup --pg-version 18 --restore` | Removed | Kept |
+| `apt purge documentdb-18` or `dnf remove documentdb-18` | Removed | Kept |
+| `documentdb-local-reset --pg-version 18 --confirm-destroy` | Removed | Removed |
 
-The reset is irreversible and only covers the stand-alone stack's private instance, not an adopted PostgreSQL. Open remove and purge problems are tracked in [#771](https://github.com/documentdb/documentdb/issues/771).
+**To reuse the data after a purge or `--restore`**, install `documentdb-18` if needed and run `sudo documentdb-setup --pg-version 18`. Pass the original `--data-dir` for a custom directory. The clean-host installer refuses leftover data without setup state.
+
+The wizard asks before reusing the databases and setting the admin password you supply. For unattended reuse, pass `--admin-user`, `--admin-password-file` and `--yes`. With `--yes`, the wizard warns and proceeds without confirmation.
+
+**To start empty**, back up your data and run `sudo documentdb-local-reset --pg-version 18 --confirm-destroy` before purging the packages. The reset is irreversible and applies only to a private instance. It ships in `documentdb-common` and can find a custom data directory only while the setup state still exists.
 
 ## What each release publishes
 
@@ -239,23 +248,23 @@ No package for your target? The supplied scripts build DEB or RPM packages with 
 Use a Linux build environment with Git, Docker, Bash 4+, and GNU utilities, on the target architecture. For example, build the extension for Debian 12 and PostgreSQL 18:
 
 ```bash
-git clone --depth 1 --branch v1.2-0 https://github.com/documentdb/documentdb.git
+git clone --depth 1 --branch v1.3-0 https://github.com/documentdb/documentdb.git
 cd documentdb
-./packaging/build_packages.sh --os deb12 --pg 18 --version 1.2.0 --output-dir packages
+./packaging/build_packages.sh --os deb12 --pg 18 --version 1.3.0 --output-dir packages
 ```
 
-Pass `--version 1.2.0` explicitly, so the packages carry the release version.
+Pass `--version 1.3.0` explicitly, so the packages carry the release version.
 
 For the full stand-alone DEB set, make `dpkg-deb` available on the build host, then build the gateway and shared packages:
 
 ```bash
 ./packaging/gateway/build_gateway_packages.sh --os deb12 --pg 18 \
-  --version 1.2.0 --output-dir packages
+  --version 1.3.0 --output-dir packages
 ./packaging/build_extra_packages.sh --type deb --pg 18 \
-  --version 1.2.0 --output-dir packages
+  --version 1.3.0 --output-dir packages
 ```
 
-Outputs go into `packages/`. RPM extras instead require host `rpmbuild` and applicable RPM macros. The [versioned packaging guide](https://github.com/documentdb/documentdb/blob/v1.2-0/packaging/README.md) lists targets, prerequisites, and clean-install checks.
+Outputs go into `packages/`. RPM extras instead require host `rpmbuild` and applicable RPM macros. The [versioned packaging guide](https://github.com/documentdb/documentdb/blob/v1.3-0/packaging/README.md) lists targets, prerequisites, and clean-install checks.
 
 Validate builds for targets outside the first-party CI matrix in your environment. PostgreSQL 15 is extension-only; package-managed gateway setup requires PostgreSQL 16 or newer.
 
@@ -264,7 +273,7 @@ Validate builds for targets outside the first-party CI matrix in your environmen
 Use release assets when you need an exact first-party version rather than a repository install. Each release publishes its Linux packages with `SHA256SUMS` and `manifest.txt`.
 
 ```bash
-gh release download v1.2-0 -R documentdb/documentdb -D pkgs && cd pkgs && sha256sum -c SHA256SUMS
+gh release download v1.3-0 -R documentdb/documentdb -D pkgs && cd pkgs && sha256sum -c SHA256SUMS
 ```
 
 This downloads all formats, architectures, and PostgreSQL major versions. Install only the matching subset below, not every downloaded file.
@@ -280,11 +289,11 @@ These examples install `documentdb-18` and its dependencies; the optional `docum
 For arm64, replace `amd64` with `arm64`. Only the gateway and extension files are architecture-specific.
 
 ```bash
-sudo apt install ./ubuntu24.04-documentdb-18_1.2.0_all.deb \
-                 ./ubuntu24.04-documentdb-common_1.2.0_all.deb \
-                 ./ubuntu24.04-documentdb-postgresql-tools_1.2.0_all.deb \
-                 ./ubuntu24.04-documentdb-gateway_1.2.0_amd64.deb \
-                 ./ubuntu24.04-postgresql-18-documentdb_1.2-0_amd64.deb
+sudo apt install ./ubuntu24.04-documentdb-18_1.3.0_all.deb \
+                 ./ubuntu24.04-documentdb-common_1.3.0_all.deb \
+                 ./ubuntu24.04-documentdb-postgresql-tools_1.3.0_all.deb \
+                 ./ubuntu24.04-documentdb-gateway_1.3.0_amd64.deb \
+                 ./ubuntu24.04-postgresql-18-documentdb_1.3-0_amd64.deb
 ```
 
 ### RPM (RHEL-compatible 9, PostgreSQL 18, x86_64)
@@ -292,32 +301,36 @@ sudo apt install ./ubuntu24.04-documentdb-18_1.2.0_all.deb \
 For arm64, replace `x86_64` with `aarch64`; leave `noarch` files unchanged.
 
 ```bash
-sudo dnf install ./documentdb-18-1.2.0-1.noarch.rpm \
-                 ./documentdb-common-1.2.0-1.noarch.rpm \
-                 ./documentdb-postgresql-tools-1.2.0-1.noarch.rpm \
-                 ./documentdb-gateway-1.2.0-1.el9.x86_64.rpm \
-                 ./rhel9-postgresql18-documentdb-1.2.0-1.el9.x86_64.rpm
+sudo dnf install ./documentdb-18-1.3.0-1.noarch.rpm \
+                 ./documentdb-common-1.3.0-1.noarch.rpm \
+                 ./documentdb-postgresql-tools-1.3.0-1.noarch.rpm \
+                 ./documentdb-gateway-1.3.0-1.el9.x86_64.rpm \
+                 ./rhel9-postgresql18-documentdb-1.3.0-1.el9.x86_64.rpm
 ```
 
 For PostgreSQL 17, replace the two PostgreSQL-specific files with their `17` equivalents; the shared packages stay the same. The `documentdb` meta package always selects PG18.
 
 For extension-only use, install the extension and tools files, then [configure PostgreSQL](#extension-only-installation). For a full stack, [run the wizard](#2-run-the-setup-wizard) with the installed major: use `--pg-version 17` for PG17.
 
-Filename prefixes such as `ubuntu24.04-` and `rhel9-` identify release assets, not package names. DEB extensions use version `1.2-0`, while other packages use `1.2.0`; RPMs use `1.2.0` with release `1` or `1.el9`.
+Filename prefixes such as `ubuntu24.04-` and `rhel9-` identify release assets. The DEB extension version is `1.3-0` and the other DEB packages use `1.3.0`. RPMs use `1.3.0-1` for `noarch` packages and `1.3.0-1.el9` for architecture-specific packages.
 
 ### Offline / air-gapped
 
 Release assets do not include the full dependency set. Stage PostgreSQL, its required extensions, and all other dependencies on a connected machine of the **same distro, release, and architecture**. Include dependencies already installed on the staging machine. Follow [Offline / air-gapped install](https://documentdb.io/docs/linux-packages/offline/) to serve the bundle as a local repository.
 
-## Upgrading to 1.2
+## Upgrading to 1.3
 
-A 1.0 package installation can be upgraded in place; upgrade all DocumentDB packages together. A release ships new libraries and a new extension catalog version. PostgreSQL loads the new libraries only when it restarts, and the catalog in each database changes only with `ALTER EXTENSION ... UPDATE`; until both have happened, some commands fail with `InternalError`. Back up first; there is no downgrade.
+Back up the data directory first. You can upgrade 1.0 or 1.2 in place on the same PostgreSQL major. Downgrades aren't supported.
 
-Upgrading a host that ever ran a release candidate isn't supported, and the installer refuses it. Install 1.2 on a fresh host and move the data with `mongodump` and `mongorestore`. Removing packages keeps the PostgreSQL data; don't reset or reuse an adopted instance as an upgrade workaround.
+Upgrade all DocumentDB packages together. The packages restart an active gateway. You still need to restart PostgreSQL to load the new libraries and update the extensions in each database.
 
-### Stand-alone stack
+Hosts that ran a release candidate have no supported upgrade path. Install 1.3 on a fresh host and move the data with `mongodump` and `mongorestore`.
 
-A host set up by the 1.0 installer, or with `--stable`, follows the `stable` package channel, which still serves 1.0. To upgrade it now, point it at the `latest` channel first:
+### Choose the package source
+
+If you pinned a release with `--version`, installed from release files, or your channel doesn't yet offer 1.3, [download and verify the 1.3 files](#download-and-verify). [Install the matching files](#install-from-downloaded-assets) in place of the repository upgrade below. Running the installer again won't upgrade an existing installation.
+
+Hosts on `latest` can use a normal package upgrade once that channel carries 1.3. The 1.0 installer and `--stable` select `stable`. To switch an installed host from `stable` to `latest`, edit the repository entry for your distribution.
 
 ```bash
 # Debian / Ubuntu
@@ -327,35 +340,50 @@ sudo sed -i 's# stable ubuntu24$# latest ubuntu24#' /etc/apt/sources.list.d/docu
 sudo sed -i 's#^baseurl=https://documentdb.io/rpm/rhel9$#baseurl=https://documentdb.io/rpm/latest/rhel9#' /etc/yum.repos.d/documentdb.repo
 ```
 
-Then upgrade the packages and finish the upgrade with the setup wizard, naming the PostgreSQL major of the install, plus any `--data-dir` or `--pg-port` it was set up with:
+### Gateway configuration
+
+The packaged `/etc/documentdb/gateway/SetupConfiguration.json` changed in 1.3. On Ubuntu, if you edited it, `dpkg` prompts during the upgrade. Without a terminal it can fail with `end of file on stdin at conffile prompt` and leave packages unconfigured. To keep your file on an unattended repository upgrade, use the following command.
+
+```bash
+sudo apt update &&
+sudo DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
+  -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold
+```
+
+For downloaded files, pass the same two `-o` options to `apt-get install`. The new default is saved as `SetupConfiguration.json.dpkg-dist`. If the upgrade already stopped at the prompt, run `sudo dpkg --force-confold --configure -a`. On EL9, RPM keeps edited files without prompting (`%config(noreplace)`).
+
+The 1.3 gateway configuration leaves metrics and traces off unless you enable them. Set `OTEL_METRICS_ENABLED=true` or `OTEL_TRACES_ENABLED=true` and point `OTEL_EXPORTER_OTLP_ENDPOINT` at your collector. For a stand-alone instance, put these settings in `/etc/documentdb/local/<major>/gateway.env` outside the managed block before restarting.
+
+Keys in `TelemetryOptions` override matching environment variables. For example, if `--force-confold` kept the 1.2 file, `TelemetryOptions.Metrics.Enabled` set to `false` still overrides `OTEL_METRICS_ENABLED=true`. Remove the matching JSON keys to use the environment settings.
+
+### Stand-alone stack
+
+If you're upgrading from a repository and haven't already run the unattended upgrade above, use your distribution's package manager.
 
 ```bash
 # Debian / Ubuntu
-sudo apt update && sudo apt install --only-upgrade documentdb-18 postgresql-18-documentdb \
-  documentdb-common documentdb-gateway documentdb-postgresql-tools &&
-sudo documentdb-setup --pg-version 18 --yes
+sudo apt update && sudo apt upgrade
 
 # RHEL-compatible 9
-sudo dnf upgrade documentdb-18 postgresql18-documentdb \
-  documentdb-common documentdb-gateway documentdb-postgresql-tools &&
+sudo dnf upgrade
+```
+
+After installing the packages from either source, follow the two steps printed by `documentdb-18`. For the default private PostgreSQL 18 instance, restart the stack and run setup again.
+
+```bash
+sudo systemctl restart documentdb-local@18.target &&
 sudo documentdb-setup --pg-version 18 --yes
 ```
 
-The packages restart the gateway but not PostgreSQL. The wizard restarts `documentdb-postgresql@18` once to load the new libraries, then updates `documentdb_core`, `documentdb` and `documentdb_extended_rum`. It keeps the gateway port and TLS settings. Without `--admin-user` it needs no password and leaves every admin user and password as it is; with `--admin-user` it resets that user's password, as on any re-run. For PostgreSQL 17, use `17` throughout.
-
-These commands assume the DocumentDB package repository. If you installed from release assets, download the 1.2 assets and install the same set of files [the same way](#install-from-downloaded-assets) in place of the `apt`/`dnf` command. The shared packages (`documentdb-common`, `documentdb-gateway`, `documentdb-postgresql-tools`) serve every PostgreSQL major on the host, so if more than one major is installed, run the wizard for each of them.
+- Repeat any `--data-dir` and `--pg-port` options you used at setup. For PostgreSQL 17, use `17` throughout. If both majors are installed, finish the upgrade for each.
+- If you used `--no-enable`, restart `documentdb-postgresql@18.service` instead of the target and pass `--no-enable` again to keep the gateway down. Without systemd, use the `pg_ctl` command printed by the package.
+- The wizard updates `documentdb_core`, `documentdb` and `documentdb_extended_rum`. Omit `--admin-user` to keep the admin users and their passwords. Supplying it resets that user's password. `--yes` skips confirmation prompts so the command works without a terminal.
 
 ### Extension and gateway on your own PostgreSQL
 
-If you adopted the instance with `documentdb-setup --target-postgres-instance 18/main`, upgrade the packages, then run:
+For an adopted instance (`--target-postgres-instance`), restart its own PostgreSQL service after upgrading the packages and run the `ALTER EXTENSION` statements below in the `postgres` database.
 
-```bash
-sudo documentdb-setup --target-postgres-instance 18/main --yes
-```
-
-The wizard doesn't restart your PostgreSQL. It prints the restart command and the setup command to run next, then stops; run both. The second run updates the extensions and keeps the existing admin users.
-
-Otherwise, stop the gateway, upgrade the packages, restart PostgreSQL so it loads the new libraries, and update the extensions in every database where you created them, in this order, because `ALTER EXTENSION` doesn't update dependencies. On Ubuntu with a cluster named `main`:
+For an extension and gateway installed separately, stop the gateway, upgrade the packages, restart PostgreSQL and update the extensions in each database where you created them. The order matters because `ALTER EXTENSION` doesn't update dependencies. This example uses the Ubuntu repository and a cluster named `main`.
 
 ```bash
 sudo systemctl stop documentdb-gateway &&
@@ -369,7 +397,7 @@ sudo -u postgres /usr/bin/psql --cluster 18/main -d postgres -1 -v ON_ERROR_STOP
 sudo systemctl start documentdb-gateway
 ```
 
-Leave out the gateway commands if you installed only the extension. `-1` runs the statements as one transaction, so a failure leaves every extension at its old version, and the gateway starts again only on success. Running them before PostgreSQL restarts fails with `could not find function ... in file ".../pg_documentdb.so"`. Keep `pg_documentdb_extended_rum` in `shared_preload_libraries`: DocumentDB loads the extended RUM library only from there.
+Leave out the gateway commands if you installed only the extension. Include the last `ALTER EXTENSION` only if `documentdb_extended_rum` is installed. `-1` runs the statements as one transaction, so a failure leaves every extension at its old version, and the gateway starts again only on success. Keep `pg_documentdb_extended_rum` in `shared_preload_libraries`.
 
 ### Check the version
 
@@ -379,7 +407,7 @@ Connect with `mongosh` and run:
 db.hello().internal.documentdb_versions
 ```
 
-It should print `[ '1.2-0', '1.2.0' ]`: the installed extension version, then the loaded library version. If the first value is still `1.0-0`, the extensions weren't updated. See [`hello`](https://documentdb.io/docs/reference/commands/diagnostic/hello/).
+Expect `[ '1.3-0', '1.3.0' ]`. The first value is the installed extension version and the second is the loaded library version. If the first is still `1.0-0` or `1.2-0`, the extensions weren't updated. See [`hello`](https://documentdb.io/docs/reference/commands/diagnostic/hello/).
 
 ### Containers
 
@@ -405,4 +433,4 @@ sudo dnf clean all
 
 ## Container image
 
-For macOS, Windows, or a container-based installation, follow [DocumentDB Local](../documentdb-local/index.md). Release 1.2 provides Linux amd64/arm64 images for PostgreSQL 15-18; use a versioned tag rather than `latest` when you need a reproducible version.
+For macOS, Windows, or a container-based installation, follow [DocumentDB Local](../documentdb-local/index.md). Release 1.3 provides Linux amd64 and arm64 images for PostgreSQL 15 to 18. Use a versioned tag for a reproducible setup.
