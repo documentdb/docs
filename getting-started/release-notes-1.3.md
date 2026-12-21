@@ -5,7 +5,7 @@ description: What's new in DocumentDB 1.3, which gateway and container settings 
 
 # DocumentDB 1.3 release notes
 
-[DocumentDB v1.3-0](https://github.com/documentdb/documentdb/releases/tag/v1.3-0) (**Unreleased**) follows 1.2.
+[DocumentDB v1.3-0](https://github.com/documentdb/documentdb/releases/tag/v1.3-0) was released on **2026-12-21**. It follows 1.2.
 
 ## Where to get it
 
@@ -25,7 +25,6 @@ In `mongosh`, `db.hello().internal.documentdb_versions` reports `[ '1.3-0', '1.3
 - **Indexes.** `find` queries with a projection can use index-only scans by default. New indexes track metadata per path where supported, and those indexes reject parallel arrays. New unique indexes can include optional shard-key terms. Existing index definitions are unchanged.
 - **Empty arrays** now mark composite indexes as multi-key so index-only scans don't miss documents on array range filters. Rebuild existing composite indexes that already contain empty arrays to apply the fix.
 - **Collation** is still off by default. With `documentdb_core.enableCollation = on`, `$addToSet` in `$group` uses the collation to remove duplicates and keeps the original values. Creating an unsharded collection with a collation also requires `documentdb.enable_collation_with_create_collection`. Collated indexes require `documentdb.enableCollationWithNonUniqueOrderedIndexes` and, for unique indexes, `documentdb.enable_collated_unique_indexes`.
-- **Change streams.** Support for pre-images is on by default. Use `changeStreamPreAndPostImages` on `create` or `collMod` to enable them for a collection.
 - **Password expiry.** `createUser` and `updateUser` accept a BSON date in `customData.validUntil` to set when the password expires.
 - **Write errors.** Supported insert and update errors now use wire-protocol error codes, including errors in batched inserts (`documentdb.enable_write_error_code_conversion`, on by default).
 - **Regular expressions.** The container image and Linux packages now bundle PCRE2 10.49.
