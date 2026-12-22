@@ -39,14 +39,18 @@ When enabled, creating a unique ordered index on an existing collection no longe
 
 ### Collation
 
-| GUC | Default | Description |
-| --- | --- | --- |
-| `documentdb_core.enableCollation` | `off` | Accepts the `collation` option on queries. It is defined by `pg_documentdb_core`, hence the `documentdb_core.` prefix, and can be set per session. |
-| `documentdb.enableCollationWithNonUniqueOrderedIndexes` | `off` | Accepts the `collation` option on `createIndexes`, for non-unique ordered indexes. While `off`, an index spec with `collation` fails with "createIndex.collation is not implemented yet". |
+Enable the settings for the collation features you use. Command collation needs only the `documentdb_core` setting. To use collated indexes, also enable ordered-index collation. Collated unique indexes need both unique-index settings in addition to ordered-index collation.
 
-While `off`, `find`, `aggregate`, `count`, and `distinct` reject a `collation` option with "collation is not supported in the find command yet." (or the command's name in place of `find`). `delete`, `findAndModify` and `update` follow the flag too. `distinct`, `findAndModify` and `update` accept `collation` from 1.2, once the extension is updated to `1.2-0`.
+| GUC | Description |
+| --- | --- |
+| `documentdb_core.enableCollation` | Enables the `collation` option on supported queries, aggregations, and writes. |
+| `documentdb.enableCollationWithNonUniqueOrderedIndexes` | Enables collation on supported ordered indexes, both non-unique and unique. |
+| `documentdb.enable_collated_unique_indexes` | Enables collated unique indexes. |
+| `documentdb.enable_composite_unique_optional_key` | Enables optional-key support required by collated unique indexes. |
 
-With the flag on, a few aggregation stages still reject a collation, including `$bucket`, `$bucketAuto`, `$densify`, `$fill`, `$geoNear`, `$merge`, `$setWindowFields`, and `$sortByCount`.
+Collated indexes require the [extended RUM library](#rum-index-library). `distinct`, `findAndModify`, and `update` accept collation starting with extension version `1.2-0`. Some aggregation stages still don't support it; see [Limitations in 1.2](../getting-started/collation.md#limitations-in-12).
+
+Follow the [collation setup](../getting-started/collation.md#enable-collation) to apply and verify the settings. They must take effect in the gateway's PostgreSQL sessions, not just the `psql` session where you configure them.
 
 ### Off-by-default feature flags
 
